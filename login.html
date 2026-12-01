@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MyCoderCrew — Your account</title>
+<style>body{font:17px system-ui;background:#f6f8fc;color:#132033;margin:0;display:grid;min-height:100vh;place-items:center}main{width:min(400px,calc(100vw - 96px));background:white;padding:32px;border:1px solid #dbe3ef;border-radius:18px;margin:16px}label{display:block;margin:16px 0}input,button{box-sizing:border-box;font:inherit;padding:12px;width:100%;border:1px solid #b5c2d3;border-radius:8px}button{background:#2563eb;color:white;cursor:pointer}button:disabled{opacity:.65}a{color:#2563eb}#message{min-height:2em}p{line-height:1.5}nav{display:grid;gap:14px}input:focus,a:focus,button:focus{outline:3px solid #a4c5ff;outline-offset:3px}[hidden]{display:none!important}</style>
+<main><h1>MyCoderCrew</h1><h2 id="heading">Welcome back</h2><p id="intro">Your projects, conversations, and saved work in one private workspace.</p><form id="form"><label id="nameLabel" hidden>Your name<input id="name" maxlength="120" autocomplete="name"></label><label id="emailLabel">Email<input id="email" type="email" maxlength="254" required autocomplete="email"></label><label id="passwordLabel">Password<input id="password" type="password" required maxlength="256" autocomplete="current-password"></label><button id="submit">Log in</button></form><p id="message" role="status" aria-live="polite"></p><nav><a href="#" data-mode="register">Create an account</a><a href="#" data-mode="forgot">Forgot your password?</a><a href="#" data-mode="resend">Resend verification email</a><a href="#" data-mode="login" hidden id="back">Back to login</a></nav></main>
+<script>
+const $=id=>document.getElementById(id);
+let mode='login',token='';
+const titles={login:'Welcome back',register:'Create your account',forgot:'Reset your password',resend:'Verify your email',reset:'Choose a new password',verify:'Confirm your email'};
+const buttons={login:'Log in',register:'Create account',forgot:'Send reset link',resend:'Send verification link',reset:'Save new password',verify:'Verify email'};
+function setMode(next){mode=next;$('heading').textContent=titles[mode];$('submit').textContent=buttons[mode];$('message').textContent='';
+ const name=mode==='register',email=!['reset','verify'].includes(mode),password=['login','register','reset'].includes(mode);
+ $('nameLabel').hidden=!name;$('name').required=name;$('emailLabel').hidden=!email;$('email').required=email;$('passwordLabel').hidden=!password;$('password').required=password;
+ $('password').minLength=mode==='login'?1:12;$('password').autocomplete=mode==='login'?'current-password':'new-password';
+ for(const link of document.querySelectorAll('[data-mode]'))link.hidden=link.dataset.mode===mode||((mode!=='login')&&link.dataset.mode!=='login');
+ $('intro').textContent=mode==='verify'?'Confirm that this is your email address to activate your account.':mode==='reset'?'Use at least 12 characters. Saving a new password signs out your other sessions.':'Your projects, conversations, and saved work in one private workspace.';
+}
+for(const link of document.querySelectorAll('[data-mode]'))link.onclick=e=>{e.preventDefault();setMode(link.dataset.mode);};
+const fragment=new URLSearchParams(location.hash.slice(1));
+for(const action of ['verify','reset'])if(fragment.has(action)){token=fragment.get(action);history.replaceState(null,'',location.pathname);setMode(action);break;}
+$('form').onsubmit=async e=>{e.preventDefault();$('submit').disabled=true;try{
+ const route={login:'login',register:'register',forgot:'forgot-password',resend:'resend-verification',verify:'verify-email',reset:'reset-password'}[mode];
+ const res=await fetch('/api/auth/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('name').value,email:$('email').value,password:$('password').value,token})});
+ const data=await res.json();if(!res.ok)throw new Error(data.error||'Request failed.');
+ if(mode==='login'){location.href='/';return;}
+ if(mode==='register'){setMode('login');$('message').textContent=data.message;}
+ else if(mode==='verify'||mode==='reset'){const old=mode;token='';setMode('login');$('password').value='';$('message').textContent=old==='verify'?'Email verified. You can now log in.':'Password updated. Log in with your new password.';}
+ else $('message').textContent=data.message;
+}catch(err){$('message').textContent=err.message;}finally{$('submit').disabled=false;}};
+</script></html>

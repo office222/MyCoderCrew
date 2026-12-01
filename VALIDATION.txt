@@ -1,0 +1,37 @@
+▶ MariaDB integration: actual server routes and persistent account isolation
+  ✔ reject unauthenticated access and foreign origins (34.003535ms)
+  ✔ email migration upgrades the earlier account schema without losing users (13.263245ms)
+  ✔ registration creates distinct empty workspaces and rejects duplicates (246.560123ms)
+  ✔ wrong password denied, successful logins set protected cookies and store hashed sessions (170.542081ms)
+  ✔ only own projects visible; demo records absent (9.983965ms)
+  ✔ cross-account project IDs cannot select, chat, save notes, or move messages (22.671245ms)
+  ✔ concurrent writes persist without lost updates, including Unicode (27.336926ms)
+  ✔ saved work survives Node restart (234.509798ms)
+  ✔ expired sessions and logged-out sessions are denied (7.798766ms)
+✔ MariaDB integration: actual server routes and persistent account isolation (1205.896861ms)
+✔ unauthenticated state access and writes fail closed (1.276334ms)
+✔ concurrent request contexts keep state and writes in their own accounts (2.51383ms)
+✔ disconnected requests cannot save through a released connection (0.403766ms)
+▶ MariaDB email verification and password recovery
+  ✔ new accounts must verify; token hash only is stored (125.397761ms)
+  ✔ verification is single-use and enables login (66.928028ms)
+  ✔ recovery response does not disclose whether an account exists (9.387115ms)
+  ✔ password reset consumes the link and revokes existing sessions (161.870823ms)
+  ✔ expired reset links and invalid tokens fail (39.246804ms)
+  ✔ two concurrent reset links allow only one successful reset (41.758741ms)
+✔ MariaDB email verification and password recovery (480.199913ms)
+✔ password hashing uses independent salts and verifies exact passwords (153.707384ms)
+✔ reject short and oversized passwords (0.768464ms)
+✔ normalize emails and reject malformed values (0.387662ms)
+✔ session tokens are random and cookie parsing is exact (0.669027ms)
+✔ mutations require the exact configured origin (0.169019ms)
+✔ malformed stored hash is rejected without throwing (0.145014ms)
+✔ email validation rejects recipient lists and header syntax (0.219114ms)
+ℹ tests 27
+ℹ suites 0
+ℹ pass 27
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2414.833254

@@ -1,13 +1,19 @@
 {
-  "name": "mycodercrew",
-  "version": "0.1.0",
+  "name": "mycodercrew-accounts",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "start": "node server.js"
+    "start": "node --env-file=.env server.js",
+    "test": "node --test"
   },
   "dependencies": {
-    "express": "^4.21.2",
+    "express": "^5.1.0",
+    "mysql2": "^3.14.0",
+    "nodemailer": "^10.6.1",
     "openai": "^5.0.0"
   }
 }
