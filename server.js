@@ -1,6 +1,7 @@
 import express from "express";
+import mysql from "mysql2/promise";
+import {installAccounts,currentState,saveCurrentState} from "./accounts.js";
 import OpenAI from "openai";
-import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import { randomUUID } from "crypto";
@@ -15,9 +16,15 @@ const client = process.env.OPENAI_API_KEY
   ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
   : null;
 
-const DATA_DIR = path.join(__dirname, "data");
-const STATE_FILE = path.join(DATA_DIR, "state.json");
 
+app.disable('x-powered-by');
+app.use((req,res,next)=>{
+ res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Frame-Options','DENY');
+ res.setHeader('Referrer-Policy','no-referrer');
+ res.setHeader('Cache-Control','no-store');
+ next();
+});
 app.use(express.json({ limit: "1mb" }));
 
 const SYSTEM_INSTRUCTIONS = `
@@ -266,7 +273,7 @@ const HTML = String.raw`<!doctype html>
         </div>
       </div>
 
-      <div class="top-actions">
+      <div class="top-actions"><button class="btn" onclick="fetch('/api/auth/logout',{method:'POST'}).then(()=>location.href='/login')">Log out</button>
         <div id="projectPills"></div>
         <button class="btn soft" id="newChatBtn">New Chat <span class="info info-icon" data-info="Start a new conversation thread inside the same project.">i</span></button>
         <button class="btn soft" id="newProjectBtn">New Project <span class="info info-icon" data-info="Create a separate workspace for a different idea.">i</span></button>
@@ -405,6 +412,7 @@ async function api(url, method='GET', body=null){
   const opts = { method, headers: { 'Content-Type': 'application/json' } };
   if(body !== null) opts.body = JSON.stringify(body);
   const res = await fetch(url, opts);
+  if(res.status===401){ location.href='/login'; throw new Error('Please sign in.'); }
   if(!res.ok){
     const text = await res.text();
     throw new Error(text || 'Request failed');
@@ -797,20 +805,7 @@ function makeDefaultUploads() {
 }
 
 function makeThread(name) {
-  const threadId = uid("thread");
-  return {
-    id: threadId,
-    name,
-    messages: [
-      {
-        id: uid("msg"),
-        role: "assistant",
-        speaker: "Commander",
-        text: "Your project looks promising, and my research suggests it has real potential. If you’d like to move forward, I can create a build plan with milestones, estimated completion dates, and payment pace options.",
-        createdAt: now()
-      }
-    ]
-  };
+ return {id:uid('thread'),name,messages:[]};
 }
 
 function makeProject(name) {
@@ -822,17 +817,17 @@ function makeProject(name) {
     status: "Promising",
     activeThreadId: firstThread.id,
     threads: [firstThread],
-    files: makeDefaultFiles(),
-    approvals: makeDefaultApprovals(),
-    library: makeDefaultLibrary(),
-    uploads: makeDefaultUploads(),
+    files: [],
+    approvals: [],
+    library: [],
+    uploads: [],
     createdAt: now(),
     updatedAt: now()
   };
 }
 
 function makeDefaultState() {
-  const project = makeProject("Launch SaaS MVP");
+  const project = makeProject("My First Project");
   return {
     version: 1,
     theme: "light",
@@ -841,36 +836,19 @@ function makeDefaultState() {
   };
 }
 
-async function ensureDataDir() {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-}
-
-async function loadState() {
-  try {
-    const raw = await fs.readFile(STATE_FILE, "utf8");
-    const parsed = JSON.parse(raw);
-    if (!parsed?.projects?.length) throw new Error("Invalid state");
-    return parsed;
-  } catch {
-    const fresh = makeDefaultState();
-    await saveState(fresh);
-    return fresh;
-  }
-}
-
-async function saveState(nextState) {
-  await ensureDataDir();
-  await fs.writeFile(STATE_FILE, JSON.stringify(nextState, null, 2), "utf8");
-}
-
-let state = await loadState();
+const pool=mysql.createPool({host:process.env.DB_HOST||'localhost',port:Number(process.env.DB_PORT||3306),user:process.env.DB_USER,password:process.env.DB_PASSWORD,database:process.env.DB_NAME,charset:'utf8mb4',timezone:'Z',connectionLimit:5});
+await pool.query('SELECT user_id FROM cc_workspaces LIMIT 0');
+await pool.query('SELECT verified_at FROM cc_users LIMIT 0');
+await pool.query('SELECT token_hash FROM cc_email_tokens LIMIT 0');
+installAccounts(app,pool,makeDefaultState);
+const saveState=saveCurrentState;
 
 function sanitizeState() {
-  return state;
+  return currentState();
 }
 
 function getProject(projectId) {
-  return state.projects.find((p) => p.id === projectId);
+  return currentState().projects.find((p) => p.id === projectId);
 }
 
 function getThread(project, threadId) {
@@ -910,10 +888,10 @@ function extractOutputText(response) {
 
 function fallbackReply(message) {
   const lower = String(message || "").toLowerCase();
-  if (lower.includes("mockup")) return "That’s a strong direction. I’d keep the mockup light, clean, and easy to scan, then use the file tree to show exactly what will be built.";
+  if (lower.includes("mockup")) return "Thatâ€™s a strong direction. Iâ€™d keep the mockup light, clean, and easy to scan, then use the file tree to show exactly what will be built.";
   if (lower.includes("milestone")) return "A milestone plan works best when each milestone ends with something visible, testable, and easy to approve.";
   if (lower.includes("folder")) return "The folder structure should stay simple and predictable: idea, mockups, build, tests, docs, and handoff.";
-  return "That’s a solid step forward. I’d keep it organized, save the useful output to the library, and turn the strongest idea into the next concrete artifact.";
+  return "Thatâ€™s a solid step forward. Iâ€™d keep it organized, save the useful output to the library, and turn the strongest idea into the next concrete artifact.";
 }
 
 app.get("/api/state", (req, res) => {
@@ -923,9 +901,9 @@ app.get("/api/state", (req, res) => {
 app.post("/api/projects", async (req, res) => {
   const name = String(req.body?.name || "").trim() || "New Project";
   const project = makeProject(name);
-  state.projects.unshift(project);
-  state.activeProjectId = project.id;
-  await saveState(state);
+  currentState().projects.unshift(project);
+  currentState().activeProjectId = project.id;
+  await saveState();
   res.json({
     ok: true,
     state: sanitizeState(),
@@ -937,8 +915,8 @@ app.post("/api/projects", async (req, res) => {
 app.post("/api/projects/:projectId/select", async (req, res) => {
   const project = getProject(req.params.projectId);
   if (!project) return res.status(404).json({ error: "Project not found" });
-  state.activeProjectId = project.id;
-  await saveState(state);
+  currentState().activeProjectId = project.id;
+  await saveState();
   res.json({ ok: true, state: sanitizeState() });
 });
 
@@ -951,8 +929,8 @@ app.post("/api/projects/:projectId/threads", async (req, res) => {
   project.threads.unshift(thread);
   project.activeThreadId = thread.id;
   project.updatedAt = now();
-  state.activeProjectId = project.id;
-  await saveState(state);
+  currentState().activeProjectId = project.id;
+  await saveState();
   res.json({
     ok: true,
     state: sanitizeState(),
@@ -967,8 +945,8 @@ app.post("/api/projects/:projectId/threads/:threadId/select", async (req, res) =
   const thread = getThread(project, req.params.threadId);
   if (!thread) return res.status(404).json({ error: "Thread not found" });
   project.activeThreadId = thread.id;
-  state.activeProjectId = project.id;
-  await saveState(state);
+  currentState().activeProjectId = project.id;
+  await saveState();
   res.json({ ok: true, state: sanitizeState() });
 });
 
@@ -1001,13 +979,13 @@ app.post("/api/projects/:projectId/chat", async (req, res) => {
       });
       answer = extractOutputText(response);
     } catch (err) {
-      answer = fallbackReply(message);
+      answer = "The AI service could not complete this request. Your message is saved, but no AI answer was generated. Please try again.";
     }
   } else {
     answer = "OpenAI is not configured yet on the server. Add OPENAI_API_KEY in the environment and the crew will answer here.";
   }
 
-  if (!answer) answer = fallbackReply(message);
+  if (!answer) answer = "The AI service could not complete this request. Your message is saved, but no AI answer was generated. Please try again.";
 
   thread.messages.push({
     id: uid("msg"),
@@ -1018,8 +996,8 @@ app.post("/api/projects/:projectId/chat", async (req, res) => {
   });
 
   project.updatedAt = now();
-  state.activeProjectId = project.id;
-  await saveState(state);
+  currentState().activeProjectId = project.id;
+  await saveState();
   res.json({ ok: true, state: sanitizeState() });
 });
 
@@ -1033,6 +1011,12 @@ app.post("/api/projects/:projectId/library", async (req, res) => {
   const content = String(req.body?.content || "").trim();
 
   if (!content) return res.status(400).json({ error: "content required" });
+  if (threadId && !getThread(project, threadId)) return res.status(404).json({error:'Thread not found'});
+  if (messageId) {
+    const source=findMessage(project,messageId);
+    if(!source || (threadId && source.thread.id!==threadId)) return res.status(404).json({error:'Message not found'});
+  }
+
 
   project.library.unshift({
     id: uid("lib"),
@@ -1044,7 +1028,7 @@ app.post("/api/projects/:projectId/library", async (req, res) => {
   });
 
   project.updatedAt = now();
-  await saveState(state);
+  await saveState();
   res.json({ ok: true, state: sanitizeState() });
 });
 
@@ -1071,7 +1055,7 @@ app.post("/api/projects/:projectId/messages/:messageId/move", async (req, res) =
   });
 
   targetProject.updatedAt = now();
-  await saveState(state);
+  await saveState();
   res.json({ ok: true, state: sanitizeState() });
 });
 
@@ -1084,10 +1068,12 @@ app.post("/api/projects/:projectId/approvals/:approvalId/toggle", async (req, re
 
   approval.done = !approval.done;
   project.updatedAt = now();
-  await saveState(state);
+  await saveState();
   res.json({ ok: true, state: sanitizeState() });
 });
 
+app.get('/login',(req,res)=>res.sendFile(path.join(__dirname,'login.html')));
+app.use((err,req,res,next)=>{console.error(err.message);if(!res.headersSent&&!res.destroyed){const status=err.type==='entity.too.large'?413:err.type==='entity.parse.failed'?400:500;res.status(status).json({error:status===413?'Request is too large.':status===400?'Invalid request body.':'The request could not be completed.'});}});
 app.get("/", (req, res) => {
   res.type("html").send(HTML);
 });
